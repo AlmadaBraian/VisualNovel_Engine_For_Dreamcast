@@ -7,6 +7,10 @@
 #include "script.h"
 #include <string.h>
 #include <stdio.h>
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
 
 // Scene scenes[MAX_SCENES];
 int current_scene = 0;

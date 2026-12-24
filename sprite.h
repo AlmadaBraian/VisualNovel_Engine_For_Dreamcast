@@ -41,6 +41,7 @@ void draw_block(Block *b, uint32 color);
 
 // Prototipos
 pvr_ptr_t load_png_texture(const char *filename, uint32 *w, uint32 *h, uint32 *tex_w, uint32 *tex_h);
+uint16_t *load_png_texture_RGB565_RAM(const char *filename, uint32 *w, uint32 *h, uint32 *tex_w, uint32 *tex_h);
 void draw_sprite(float x, float y, float w, float h,
                  uint32 src_w, uint32 src_h,
                  uint32 tex_w, uint32 tex_h,

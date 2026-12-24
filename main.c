@@ -1,5 +1,5 @@
 #include <kos.h>
-#include <png/png.h>
+#include <png.h>
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
 #include <stdlib.h>
@@ -16,6 +16,12 @@
 #include <dc/sound/sfxmgr.h>
 #include <stdint.h>
 #include <kos/dbglog.h>
+#include <math.h>
+//#include <GL/glu.h>
+//#include <KGL/glut.h>
+//#include "scene3d.h"
+
+#define ANALOG_DEADZONE 10 // tu deadzone actual
 
 #define FONT_IMG_W 512
 #define FONT_IMG_H 372
@@ -55,17 +61,55 @@ uint32 bt_tex_w, bt_tex_h; // tamaño PVR (potencia de 2)
 
 pvr_ptr_t buttons_tex;
 
+
+
+/* Detectar START */
+static int check_start(void)
+{
+    maple_device_t *cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+    if (cont)
+    {
+        cont_state_t *state = (cont_state_t *)maple_dev_status(cont);
+        if (state)
+            return state->buttons & CONT_START;
+    }
+    return 0;
+}
+
+//Scene3D scene3d;
+
 int main()
 {
     // -------------------
     // Inicialización
     // -------------------
-    maple_init();    // Controladores
+    if (pvr_init_defaults() < 0) {
+        printf("Error inicializando PVR\n");
+        return 1;
+    }
+
+    printf("PVR inicializada correctamente\n");
+    int theta = 0;
+    maple_init(); // Controladores
     vid_set_mode(DM_640x480, PM_RGB565);
     cont_init();
-    pvr_init_defaults();
+    /* Inicializar KGL */
+    //glKosInit();
     audio_init();
     font_init();
+    //scene3D_init(&scene3d);
+
+    /* Cargar texturas (como ya tenías) */
+    //GLuint texIDFondo = glTextureLoadPVR("/cd/png/obstaculo.pvr", 0, 0);
+    //GLuint texIDLadrillo = glTextureLoadPVR("/cd/png/ladrillo.pvr", 0, 0);
+
+    /* Configurar texturas: fondo en REPLACE, ladrillo REPEAT */
+    /*glBindTexture(GL_TEXTURE_2D, texIDFondo);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE); /* evita mezcla con color anterior */
+
+
     buttons_tex = load_png_texture("/rd/botones2.png", &bt_w, &bt_h, &bt_tex_w, &bt_tex_h);
     menu_idle_time = 0;
 
@@ -91,7 +135,7 @@ int main()
     video_tex = pvr_mem_malloc(VIDEO_W * VIDEO_H * 2);
     if (!video_tex)
     {
-        dbglog(DBG_INFO,"No se pudo reservar VRAM para el video\n");
+        dbglog(DBG_INFO, "No se pudo reservar VRAM para el video\n");
         return -1;
     }
 
@@ -99,6 +143,7 @@ int main()
                      PVR_TXRFMT_YUV422 | PVR_TXRFMT_NONTWIDDLED,
                      VIDEO_W, VIDEO_H, video_tex, PVR_FILTER_NONE);
     pvr_poly_compile(&hdr, &cxt);
+
 
     while (1)
     {
@@ -121,21 +166,43 @@ int main()
         switch (state)
         {
 
+        case TEST3D:
+        {
+            if (check_start())
+                break;
+
+            /*static float pisoY = -21.59f; // posición inicial del piso
+            static float pisoX = 3.99f;   // posición inicial del piso
+            static float camaraZ = -100.0f;  // posición inicial del piso
+            static float camaraX = -2.0f;  // posición inicial del piso
+            static float camaraY = 0.5f;
+            static float pisoRotY = 90.0f;
+
+            /* --- Variables del cubo --- */
+            /* --- Variables del cubo --- */
+            /*static float cuboX = 0.0f;
+            static float cuboY = 0.0f;     // Altura sobre el piso
+            static float cuboZ = 0.0f;     // Profundidad (fijo por ahora)
+            const float CUBO_SPEED = 0.2f; // Velocidad de movimiento del cubo
+
+            /* --- Leer joystick para mover el cubo --- */
+
+            // Leer el joystick izquierdo
+            
+
+            /* --- Dibujar piso (con tile) --- */
+            
+
+            /* --- Dibujar cubo --- */
+            //scene3D_update(&scene3d);
+        }
+        break;
+
         case STATE_INTRO:
             fade_update(delta_ms);
             menu_idle_time = 0;
             script_update(&scenes[current_scene], delta_ms, (pressed & CONT_A));
 
-            /*if (s->text_lines && s->text_line_index < s->text_line_count)
-            {
-                const char *line = s->text_lines[s->text_line_index];
-
-                // Máquina de escribir
-                if (s->chars_displayed < strlen(line))
-                {
-                    s->chars_displayed++;
-                }
-            }*/
             // --- Render ---
             pvr_wait_ready();
             pvr_scene_begin();
@@ -143,7 +210,7 @@ int main()
             update_animations(&scenes[current_scene], delta_ms);
             update_transition(delta_ms);
             scene_render(&scenes[current_scene]);
-            // snprintf(buffer, sizeof(buffer), "Time: %d", delta_ms);
+
             pvr_scene_finish();
 
             if (end_scene == 1)
@@ -164,7 +231,7 @@ int main()
                 plm_destroy(mpeg);
                 pvr_mem_free(video_tex);
                 video_destroyed = 1;
-               dbglog(DBG_INFO,"Destruimos el video y liberamos memoria...\n");
+                dbglog(DBG_INFO, "Destruimos el video y liberamos memoria...\n");
             }
             g_fade.alpha = 0;
             // --- Detectar inactividad ---
@@ -179,7 +246,7 @@ int main()
             // Si pasó 1 minuto sin input → volver a la intro
             if (menu_idle_time >= 60000)
             {
-                dbglog(DBG_INFO,"Inactividad detectada. Volviendo a la intro...\n");
+                dbglog(DBG_INFO, "Inactividad detectada. Volviendo a la intro...\n");
                 menu_idle_time = 0;
                 menu_active = 0;
                 state = STATE_INTRO;
@@ -234,6 +301,7 @@ int main()
             // --- Actualizar animaciones ---
             update_animations(&scenes[current_scene], delta_ms);
             update_transition(delta_ms);
+            vid_waitvbl();
             scene_render(&scenes[current_scene]);
             pvr_scene_finish();
             if (pending_scene_change)
@@ -247,7 +315,7 @@ int main()
                 pending_scene_change = 0;
                 pending_scene_name[0] = '\0';
 
-                dbglog(DBG_INFO,"[main] Ejecutando change_scene('%s')\n", tmp_scene);
+                dbglog(DBG_INFO, "[main] Ejecutando change_scene('%s')\n", tmp_scene);
                 change_scene(tmp_scene);
 
                 // opcional: resetear script, estados, etc. según lo que quieras al cargar escena

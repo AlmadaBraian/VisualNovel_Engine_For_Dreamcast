@@ -1,4 +1,8 @@
-#include <png/png.h>
+#include <png.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "sprite.h"
 
 // --- Configuración del atlas ---
@@ -20,34 +24,146 @@ pvr_ptr_t create_black_texture(uint32 *w, uint32 *h)
 }
 
 // --- Cargar PNG a textura PVR ---
-pvr_ptr_t load_png_texture(const char *filename, uint32 *w, uint32 *h, uint32 *tex_w, uint32 *tex_h)
-{
-    kos_img_t img;
 
-    // --- Esto necesita incluir <png/png.h> para PNG_FULL_ALPHA y png_to_img ---
-    if(png_to_img(filename, PNG_FULL_ALPHA, &img) < 0) {
-        printf("Error cargando %s\n", filename);
+/* Cargar PNG mediante libpng estándar y convertir a ARGB4444. */
+pvr_ptr_t load_png_texture(
+    const char *filename,
+    uint32 *w,
+    uint32 *h,
+    uint32 *tex_w,
+    uint32 *tex_h)
+{
+    png_image image;
+    uint8_t *rgba = NULL;
+    uint16_t *pixels = NULL;
+    pvr_ptr_t tex = NULL;
+
+    uint32 img_w, img_h;
+    uint32 tw, th;
+    size_t texture_size;
+
+    if (!filename || !w || !h || !tex_w || !tex_h)
         return NULL;
+
+    memset(&image, 0, sizeof(image));
+    image.version = PNG_IMAGE_VERSION;
+
+    /* Leer cabecera PNG. */
+    if (!png_image_begin_read_from_file(&image, filename)) {
+        printf("Error abriendo PNG %s: %s\n",
+               filename, image.message);
+        goto cleanup;
     }
 
-    *w = img.w; *h = img.h;
-    *tex_w = next_pow2(img.w);
-    *tex_h = next_pow2(img.h);
+    img_w = image.width;
+    img_h = image.height;
 
-    pvr_ptr_t tex = pvr_mem_malloc((*tex_w) * (*tex_h) * 2);
-    if(!tex) { free(img.data); return NULL; }
+    /* Limites de dimensiones de textura de la PVR. */
+    if (img_w == 0 || img_h == 0 ||
+        img_w > 1024 || img_h > 1024) {
+        printf("Dimensiones PNG no admitidas: %lu x %lu\n",
+               (unsigned long)img_w,
+               (unsigned long)img_h);
+        goto cleanup;
+    }
 
-    memset((void*)tex, 0, (*tex_w) * (*tex_h) * 2);
+    /* Decodificar siempre como RGBA de 8 bits por canal. */
+    image.format = PNG_FORMAT_RGBA;
 
-    uint16 *dst = (uint16*)tex;
-    uint16 *src = (uint16*)img.data;
-    for(uint32 y=0;y<img.h;y++)
-        for(uint32 x=0;x<img.w;x++)
-            dst[y * (*tex_w) + x] = src[y * img.w + x];
+    rgba = malloc(PNG_IMAGE_SIZE(image));
 
-    free(img.data);
+    if (!rgba) {
+        printf("Sin memoria RAM para PNG: %s\n", filename);
+        goto cleanup;
+    }
+
+    if (!png_image_finish_read(&image, NULL, rgba, 0, NULL)) {
+        printf("Error decodificando PNG %s: %s\n",
+               filename, image.message);
+        goto cleanup;
+    }
+
+    /* Ajustar dimensiones a potencias de dos. */
+    tw = next_pow2(img_w);
+    th = next_pow2(img_h);
+
+    /* Dimension minima admitida por la PVR. */
+    if (tw < 8) tw = 8;
+    if (th < 8) th = 8;
+
+    texture_size = (size_t)tw * th * sizeof(uint16_t);
+
+    /* Crear textura en RAM con relleno transparente. */
+    pixels = calloc((size_t)tw * th, sizeof(uint16_t));
+
+    if (!pixels) {
+        printf("Sin memoria para convertir PNG: %s\n",
+               filename);
+        goto cleanup;
+    }
+
+    /* Convertir RGBA8888 a ARGB4444. */
+    for (uint32 y = 0; y < img_h; y++) {
+        for (uint32 x = 0; x < img_w; x++) {
+
+            size_t src = ((size_t)y * img_w + x) * 4;
+
+            uint8_t r = rgba[src + 0];
+            uint8_t g = rgba[src + 1];
+            uint8_t b = rgba[src + 2];
+            uint8_t a = rgba[src + 3];
+
+            pixels[(size_t)y * tw + x] =
+                (uint16_t)(
+                    ((a >> 4) << 12) |
+                    ((r >> 4) << 8)  |
+                    ((g >> 4) << 4)  |
+                    (b >> 4)
+                );
+        }
+    }
+
+    /* Liberar la imagen RGBA antes de reservar VRAM. */
+    free(rgba);
+    rgba = NULL;
+
+    /* Reservar memoria de video. */
+    tex = pvr_mem_malloc(texture_size);
+
+    if (!tex) {
+        printf("Sin memoria VRAM para PNG: %s\n", filename);
+        goto cleanup;
+    }
+
+    /* Transferir textura lineal a la PVR. */
+    pvr_txr_load(pixels, tex, texture_size);
+
+    printf(
+        "PNG OK: %s | Imagen: %lux%lu | "
+        "Textura: %lux%lu | VRAM: %p\n",
+        filename,
+        (unsigned long)img_w,
+        (unsigned long)img_h,
+        (unsigned long)tw,
+        (unsigned long)th,
+        (void *)tex
+    );
+
+    /* Conservar dimensiones originales y de textura. */
+    *w = img_w;
+    *h = img_h;
+    *tex_w = tw;
+    *tex_h = th;
+
+cleanup:
+
+    free(rgba);
+    free(pixels);
+    png_image_free(&image);
+
     return tex;
 }
+
 
 void draw_sprite_anim(float x, float y, float draw_w, float draw_h,
                       int frame, int frames_per_row, uint32 tex_w, uint32 tex_h,

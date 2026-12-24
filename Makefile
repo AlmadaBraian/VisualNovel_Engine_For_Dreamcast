@@ -1,13 +1,26 @@
-KOS_BASE ?= C:/DreamSDK2025/DreamSDK/opt/toolchains/dc/kos
-KOSLIB = $(KOS_BASE)/lib/dreamcast
 MPEG_DIR = pl_mpegDC-master
 
 CC = kos-cc
 LD = kos-cc
-CFLAGS = -O0 -Wall -g -I. -Ipl_mpegDC-master -Ipl_mpegDC-master/bleedingedge/ -DKOS
+
+LUA_PATH = $(KOS_PORTS)/lua/inst
+PVRTEX_PATH = $(KOS_BASE)/utils/pvrtex
+
+CFLAGS = -O0 -Wall -g -DKOS
+CFLAGS += -I.
+CFLAGS += -I$(MPEG_DIR)
+CFLAGS += -I$(MPEG_DIR)/bleedingedge/
+CFLAGS += -I$(KOS_SYSROOT)/include
+CFLAGS += -I$(KOS_SYSROOT)/include/lua
+CFLAGS += -I$(PVRTEX_PATH)
+CFLAGS += -include kos_legacy_compat.h
+
+
+LDFLAGS += -L$(KOS_SYSROOT)/lib
+
 
 # Objetos
-OBJS = $(SRCS:.c=.o) main.o font.o sprite.o wfont.o wfont_widths.o scene.o script.o cJSON.o audio.o menu.o video_player.o romdisk.o
+OBJS = $(SRCS:.c=.o) main.o font.o sprite.o lua_engine.o wfont.o wfont_widths.o scene.o script.o cJSON.o audio.o menu.o video_player.o romdisk.o
 
 # Archivo final
 TARGET = juego.elf
@@ -18,6 +31,7 @@ SOUND_DIR = sound
 VIDEO_DIR = video
 FRAMES_DIR = frames_kmg
 PNG_DIR = png
+MODEL_DIR = models
 CD_DIR = cd
 CD_ROOT = cd_root
 GAME_NAME = "Enlace_Nocturno_v0.06"
@@ -44,8 +58,10 @@ rm-elf:
 
 
 # Compilar ELF
+
 $(TARGET): $(OBJS)
-	$(LD)  -o $(TARGET) $(OBJS) -L$(KOSLIB) -lkallisti -lkosutils -lkmg -lpng -lz -lm -lc -lgcc -lwav -lkallisti
+	$(LD) -o $(TARGET) $(OBJS) $(LDFLAGS) -lkallisti -lkosutils -lkmg -lpng -lz -llua -lm -lc -lgcc -lwav
+
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -55,6 +71,12 @@ main.o: main.c font.h sprite.h scene.h script.h audio.h menu.h video_player.h
 	
 sprite.o: sprite.c sprite.h
 	$(CC) $(CFLAGS) -c sprite.c
+
+#scene3d.o: scene3d.c scene3d.h
+	#$(CC) $(CFLAGS) -c scene3d.c
+
+#dms.o: dms.c dms.h
+#	$(CC) $(CFLAGS) -c dms.c
 
 video_player.o: video_player.c video_player.h pl_mpeg.h
 	$(CC) $(CFLAGS) -c video_player.c
@@ -76,6 +98,9 @@ menu.o: menu.c menu.h font.h scene.h script.h sprite.h
 	
 audio.o: audio.c audio.h
 	$(CC) $(CFLAGS) -c audio.c
+
+pvr-texture.o: pvr-texture.c
+	$(CC) $(CFLAGS) -c pvr-texture.c
 
 wfont.o: wfont.h
 	$(KOS_BASE)/utils/bin2o/bin2o wfont.h wfont wfont.o
@@ -111,13 +136,15 @@ copy-resources: $(TARGET)
 	mkdir -p $(CD_ROOT)/data
 	mkdir -p $(CD_ROOT)/music
 	mkdir -p $(CD_ROOT)/video
+	mkdir -p $(CD_ROOT)/models
 	mkdir -p $(CD_ROOT)/png
 	mkdir -p $(CD_ROOT)/sound
 	cp $(TARGET) $(CD_ROOT)/data/
 	cp -u $(MUSIC_DIR)/*.wav $(CD_ROOT)/music || true
 	cp -ur $(VIDEO_DIR)/* $(CD_ROOT)/video || true
 	cp -u $(SOUND_DIR)/*.wav $(CD_ROOT)/sound || true
-	cp -u $(PNG_DIR)/*.png $(CD_ROOT)/png || true
+	cp -u $(PNG_DIR)/* $(CD_ROOT)/png || true
+	cp -u $(MODEL_DIR)/* $(CD_ROOT)/models || true
 	cp -u $(KOS_ROMDISK_DIR).o $(CD_ROOT)/data/
 
 # --- Crear IP.BIN ---
@@ -135,6 +162,7 @@ cdi:
 		-d $(CD_ROOT)/video \
 		-d $(CD_ROOT)/sound \
 		-d $(CD_ROOT)/png \
+		-d $(CD_ROOT)/models \
 		-f $(CD_ROOT)/video_audio.wav \
 		-f $(CD_ROOT)/intro.mpg \
 		-o $(CDI_FILE) \

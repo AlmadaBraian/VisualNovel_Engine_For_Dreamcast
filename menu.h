@@ -18,7 +18,9 @@ typedef enum
     STATE_VIDEO,
     STATE_MENU,
     STATE_GAME,
-    STATE_INTRO
+    STATE_INTRO,
+    STATE_LUA,
+    TEST3D
 } AppState;
 
 typedef struct {

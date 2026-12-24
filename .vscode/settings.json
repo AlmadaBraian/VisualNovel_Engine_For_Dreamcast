@@ -5,6 +5,16 @@
         "string.h": "c",
         "video_player.h": "c",
         "pl_mpeg.h": "c",
-        "audio.h": "c"
+        "audio.h": "c",
+        "font.h": "c",
+        "scene3d.h": "c",
+        "cgltf.h": "c",
+        "public_types.h": "c",
+        "tri_stripper.h": "c",
+        "cmath": "c",
+        "cstdlib": "c",
+        "xlocale": "c",
+        "glu.h": "c",
+        "gl.h": "c"
     }
 }
