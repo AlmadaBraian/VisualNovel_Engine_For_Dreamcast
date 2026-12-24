@@ -1,0 +1,5 @@
+
+# Preservar archivos originales de KallistiOS
+/compat/aica/LICENSE.KOS -text
+/compat/aica/LICENSE.FIRMWARE.KOS -text
+/compat/aica/firmware_original.drv binary

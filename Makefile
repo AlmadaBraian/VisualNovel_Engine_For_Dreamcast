@@ -18,6 +18,24 @@ CFLAGS += -include kos_legacy_compat.h
 
 LDFLAGS += -L$(KOS_SYSROOT)/lib
 
+# --- Compatibilidad AICA / Flycast ---
+
+AICA_LEGACY ?= 1
+
+AICA_DIR = compat/aica
+AICA_BIN2C = $(KOS_BASE)/utils/bin2c/bin2c
+AICA_FIRMWARE = $(AICA_DIR)/firmware_original.drv
+AICA_GENERATED = $(AICA_DIR)/snd_stream_drv.c
+AICA_OBJECT = $(AICA_DIR)/snd_iface_legacy.o
+
+AICA_OBJS =
+
+ifeq ($(AICA_LEGACY),1)
+    AICA_OBJS = $(AICA_OBJECT)
+else ifneq ($(AICA_LEGACY),0)
+    $(error AICA_LEGACY debe ser 0 o 1)
+endif
+
 
 # Objetos
 OBJS = $(SRCS:.c=.o) main.o font.o sprite.o lua_engine.o wfont.o wfont_widths.o scene.o script.o cJSON.o audio.o menu.o video_player.o romdisk.o
@@ -52,6 +70,7 @@ clean:
 	-rm -f $(TARGET) romdisk.*
 	-rm -f $(TARGET)/cd_root/data romdisk.*
 	-rm -f $(TARGET)/cd_root/data juego.*
+	-rm -f $(AICA_GENERATED) $(AICA_OBJECT)
 
 rm-elf:
 	-rm -f $(TARGET) romdisk.*
@@ -59,8 +78,28 @@ rm-elf:
 
 # Compilar ELF
 
-$(TARGET): $(OBJS)
-	$(LD) -o $(TARGET) $(OBJS) $(LDFLAGS) -lkallisti -lkosutils -lkmg -lpng -lz -llua -lm -lc -lgcc -lwav
+# Generar firmware AICA embebido
+
+$(AICA_GENERATED): $(AICA_FIRMWARE) $(AICA_BIN2C)
+	$(AICA_BIN2C) $< $@ snd_stream_drv
+
+# Compilar interfaz de compatibilidad AICA
+
+$(AICA_OBJECT): $(AICA_DIR)/snd_iface.c $(AICA_GENERATED) Makefile
+	$(CC) \
+		-I"$(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound" \
+		-I"$(KOS_BASE)/kernel/arch/dreamcast/sound" \
+		-c $< -o $@
+
+# Forzar reenlazado para respetar AICA_LEGACY
+
+.PHONY: FORCE_AICA_LINK
+FORCE_AICA_LINK:
+
+# Compilar ELF
+
+$(TARGET): $(OBJS) $(AICA_OBJS) FORCE_AICA_LINK
+	$(LD) -Wl,-Map,juego.map -o $(TARGET) $(OBJS) $(AICA_OBJS) $(LDFLAGS) -lkallisti -lkosutils -lkmg -lpng -lz -llua -lm -lc -lgcc -lwav
 
 
 %.o: %.c
